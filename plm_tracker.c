@@ -4,6 +4,7 @@
 #include <unistd.h>
 #include <pthread.h>
 #include <arpa/inet.h>
+#include <time.h>
 
 struct Part {
     int id;
@@ -133,7 +134,7 @@ void sortPartsByCost() {
     printf("\n[+] Parts sorted by cost (Low to High).\n");
 }
 
-void exportToCSV(const char *filename) {
+void exportToCSV() {
     pthread_mutex_lock(&list_lock);
     if (head == NULL) {
         pthread_mutex_unlock(&list_lock);
@@ -141,7 +142,13 @@ void exportToCSV(const char *filename) {
         return;
     }
 
-    FILE *fp = fopen(filename, "w");
+    char filename[64];
+    char filepath[128];
+    long ts = (long)time(NULL);
+    snprintf(filename, sizeof(filename), "bom_%ld.csv", ts);
+    snprintf(filepath, sizeof(filepath), "/app/data/%s", filename);
+
+    FILE *fp = fopen(filepath, "w");
     if (fp == NULL) {
         pthread_mutex_unlock(&list_lock);
         printf("\n[!] Could not open file for writing.\n");
@@ -159,10 +166,11 @@ void exportToCSV(const char *filename) {
     fclose(fp);
     pthread_mutex_unlock(&list_lock);
 
-    printf("\n[+] BOM exported successfully!\n");
-    printf("[+] Click or open this link in Chromium to download:\n");
-    printf("    http://35.172.24.125:8081/bom_report.csv\n");
+    printf("\n[+] Exported to unique file: %s\n", filename);
+    printf("[+] Download link:\n");
+    printf("    http://35.172.24", filename);
 }
+
 
 void *csvDownloadServer(void *arg) {
     int server_fd = socket(AF_INET, SOCK_STREAM, 0);
@@ -184,7 +192,15 @@ void *csvDownloadServer(void *arg) {
         char req[512] = {0};
         read(client_fd, req, sizeof(req) - 1);
 
-        FILE *fp = fopen("/app/data/bom_report.csv", "rb");
+        char requested_file[64] = {0};
+        sscanf(req, "GET /%63s ", requested_file);
+
+        char filepath[128] = {0};
+        if (strlen(requested_file) > 0 && strstr(requested_file, "..") == NULL) {
+            snprintf(filepath, sizeof(filepath), "/app/data/%s", requested_file);
+        }
+
+        FILE *fp = (strlen(filepath) > 0) ? fopen(filepath, "rb") : NULL;
         if (fp != NULL) {
             fseek(fp, 0, SEEK_END);
             long fsize = ftell(fp);
@@ -198,9 +214,9 @@ void *csvDownloadServer(void *arg) {
             int hlen = snprintf(header, sizeof(header),
                 "HTTP/1.1 200 OK\r\n"
                 "Content-Type: text/csv\r\n"
-                "Content-Disposition: attachment; filename=\"bom_report.csv\"\r\n"
+                "Content-Disposition: attachment; filename=\"%s\"\r\n"
                 "Content-Length: %ld\r\n"
-                "Connection: close\r\n\r\n", fsize);
+                "Connection: close\r\n\r\n", requested_file, fsize);
 
             write(client_fd, header, hlen);
             write(client_fd, body, fsize);
@@ -210,13 +226,14 @@ void *csvDownloadServer(void *arg) {
                 "HTTP/1.1 404 Not Found\r\n"
                 "Content-Type: text/plain\r\n"
                 "Connection: close\r\n\r\n"
-                "No CSV exported yet. Select Option 5 in the tracker first.";
+                "File not found. Export your BOM first using Option 5.";
             write(client_fd, not_found, strlen(not_found));
         }
         close(client_fd);
     }
     return NULL;
 }
+
 
 void freeList() {
     pthread_mutex_lock(&list_lock);
