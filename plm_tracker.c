@@ -161,7 +161,7 @@ void exportToCSV(const char *filename) {
 
     printf("\n[+] BOM exported successfully!\n");
     printf("[+] Click or open this link in Chromium to download:\n");
-    printf("    http://<YOUR-EC2-PUBLIC-IP>:8081/bom_report.csv\n");
+    printf("    http://35.172.24.125:8081/bom_report.csv\n");
 }
 
 void *csvDownloadServer(void *arg) {
